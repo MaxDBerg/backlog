@@ -141,3 +141,25 @@ function deleteProfileDialog() {
     await showProfile(null);
   });
 }
+
+function gitDialog() {
+  const g = state.git;
+  const on = el("input", { type: "checkbox", name: "on", checked: g.on, onchange: () => { remote.disabled = !on.checked; } });
+  const remote = el("input", { name: "remote", value: g.remote, disabled: !g.on, autocomplete: "off", spellcheck: "false", placeholder: "https://github.com/you/my-backlog.git" });
+  dialog("Git copy", [
+    el("p", { style: "margin: 0" }, "Keeps every version of your backlog in a Git repository, as text files you can read. Changes are copied some seconds after you make them. Edits made in the repository don't come back here."),
+    el("label", {}, on, " Copy every change to Git"),
+    field("Address of an empty repository, or leave it out to keep the history on this PC only", remote),
+    el("p", { class: "hint" }, "Anyone who can open the repository can read your items, so make it private."),
+    g.on && (g.error ? el("p", { class: "error" }, g.error) : el("p", { class: "hint" }, `Last copied: ${when(g.saved)}`)),
+  ], "Save and copy now", async (form) => {
+    const button = $("button.main", form);
+    button.disabled = true;
+    try {
+      state.git = await call("saveGit", { on: on.checked, remote: remote.value });
+      renderSide();
+      if (state.git.on && state.git.error) throw new Error(state.git.error);
+      toast(state.git.on ? "Copied to Git" : "The Git copy is off. What is already there stays.");
+    } finally { button.disabled = false; }
+  });
+}

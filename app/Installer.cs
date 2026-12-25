@@ -144,6 +144,7 @@ static class Installer
         var remove = new TaskDialogButton("Uninstall");
         if (!quiet && Ask("Uninstall Backlog?", $"Your items stay in {Store.UserFolder} unless you tick the box.", wipe, remove) != remove) return;
         Program.CloseRunning(Database);
+        if (File.Exists(Database)) new GitCopy(Database).Sync(); // also waits for one the window left running
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
         File.Delete(Shortcut);
         if (!quiet && wipe.Checked) Delete(Store.UserFolder);
@@ -157,7 +158,11 @@ static class Installer
     {
         for (var attempt = 1; Directory.Exists(folder); attempt++)
         {
-            try { Directory.Delete(folder, true); }
+            try
+            {
+                foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories)) if (file.IsReadOnly) file.IsReadOnly = false; // Git's own files are
+                Directory.Delete(folder, true);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 if (attempt == 20) { MessageBox.Show($"Couldn't delete {folder}. You can remove it yourself.", Name); return; }

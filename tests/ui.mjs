@@ -109,6 +109,15 @@ try {
   bl("profile", "Other app", "APP"); is(readdirSync(join(dir, "backups")).length, 1, "backup made");
   await start(); await until(`document.querySelectorAll(".profile").length === 2`); is(await ev(`document.querySelector(".profile[aria-current=true] .name").textContent`), "Test Game", "last profile opens");
 
+  // the Git copy: a wrong address, then a good one, a change, and the last change before closing
+  const bare = join(dir, "remote.git"), git = (...a) => execFileSync("git", ["-C", bare, ...a], { encoding: "utf8" }).trim(); mkdirSync(bare); git("init", "-q", "--bare", "-b", "main");
+  await click("#side .git"); await click("dialog [name=on]"); await click("dialog [name=remote]"); await type(join(dir, "nowhere")); await click(button("Save and copy now")); await until(`document.querySelector("dialog .error:not([hidden])")?.textContent.startsWith("Git can't upload")`); await shot("git");
+  await ev(`document.querySelector("dialog [name=remote]").select()`); await type(bare); await click(button("Save and copy now")); await until(`!document.querySelector("dialog")`); is(git("show", "main:GAME/GAME-1.md").endsWith("last words"), true, "copied to Git");
+  bl("edit", "GAME-1", "--title", "Renamed by bl"); for (let n = 0; n < 45 && !git("log", "-1", "--format=%s", "main").includes("Renamed"); n++) await wait(500); is(git("log", "-1", "--format=%s", "main"), "GAME-1: Renamed by bl", "the window copies changes from the command line");
+  bl("edit", "GAME-1", "--title", "First idea"); await until(card("First idea")); await stop(); for (let n = 0; n < 30 && !git("log", "-1", "--format=%s", "main").includes("First"); n++) await wait(300); is(git("log", "-1", "--format=%s", "main"), "GAME-1: First idea", "copied after closing");
+  bl("move", "GAME-1", "Testing"); for (let n = 0; n < 40 && !git("show", "main:GAME/GAME-1.md").includes('"Testing"'); n++) await wait(300); is(git("show", "main:GAME/GAME-1.md").includes('"Testing"'), true, "bl copies when no window is open"); bl("move", "GAME-1", "Ideas");
+  await start(); await until(card("First idea"));
+
   // a full board, in dark and light
   if (shots) {
     const words = ["Staff slam knocks back", "Dungeon door stays open after a wipe", "Footsteps on stone too loud", "Healing circle radius unclear", "Boss health bar over the minimap", "Respawn timer shown to the team", "Dodge cancels the wrong attack", "Ice wall blocks allies"];

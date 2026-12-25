@@ -19,11 +19,18 @@ sealed class MainWindow : Form
     long seen;
     bool saved;
 
+    // The Git copy: some seconds after the last change, so a burst of changes becomes one commit.
+    readonly GitCopy git;
+    DateTime? changed, firstChange, retry;
+    bool syncing;
+
     public MainWindow(Store store)
     {
         this.store = store;
         api = new Api(store);
         dir = Path.GetDirectoryName(store.FilePath)!;
+        git = new GitCopy(store.FilePath);
+        retry = DateTime.Now; // changes from while the window was closed
         Text = "Backlog";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var dark = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
@@ -39,8 +46,9 @@ sealed class MainWindow : Form
                 Close();
             }
         };
-        watch.Tick += (_, _) => LookForChanges();
+        watch.Tick += (_, _) => { LookForChanges(); GitWhenDue(); };
         FormClosing += OnClosing;
+        FormClosed += (_, e) => { watch.Stop(); if (e.CloseReason != CloseReason.WindowsShutDown) SyncAfterClosing(); };
     }
 
     int Dpi(int v) => v * DeviceDpi / 96;
@@ -69,7 +77,7 @@ sealed class MainWindow : Form
         core.NewWindowRequested += (_, e) => { e.Handled = true; OpenLink(e.Uri); };
         core.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith(Home)) e.Cancel = true; };
         core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) core.Reload(); };
-        core.WebMessageReceived += (_, e) => OnMessage(e.WebMessageAsJson);
+        core.WebMessageReceived += (_, e) => _ = OnMessage(e.WebMessageAsJson);
         seen = store.OutsideChanges();
         core.Navigate(Home + "index.html");
         web.Focus();
@@ -83,7 +91,7 @@ sealed class MainWindow : Form
         if (Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.Scheme is "http" or "https") Process.Start(new ProcessStartInfo(u!.AbsoluteUri) { UseShellExecute = true });
     }
 
-    void OnMessage(string json)
+    async Task OnMessage(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var m = doc.RootElement;
@@ -96,7 +104,16 @@ sealed class MainWindow : Form
             {
                 case "theme": Theme(args.GetProperty("dark").GetBoolean()); break;
                 case "title": Text = args.GetProperty("text").GetString() is { Length: > 0 } t ? t + " - Backlog" : "Backlog"; break;
-                case var method: result = api.Call(method, args); break;
+                case "git": result = GitNow(); break;
+                case "saveGit":
+                    git.Save(args.Deserialize<GitSettings>(Api.Json)!);
+                    await SyncGit(ask: true);
+                    result = GitNow();
+                    break;
+                case var method:
+                    result = api.Call(method, args);
+                    if (method is not ("profiles" or "board")) Changed();
+                    break;
             }
             Send(new { id, result });
         }
@@ -118,7 +135,44 @@ sealed class MainWindow : Form
         try { now = store.OutsideChanges(); } catch (Microsoft.Data.Sqlite.SqliteException) { return; } // busy: next second
         if (now == seen) return;
         seen = now;
+        Changed();
         Send(new { @event = "changed" });
+    }
+
+    // ---- the Git copy ----
+
+    object GitNow() { var (s, now) = (git.Settings, git.Status); return new { s.On, s.Remote, now.Saved, now.Error, Busy = syncing }; }
+
+    void Changed() { changed = DateTime.Now; firstChange ??= changed; }
+
+    void GitWhenDue()
+    {
+        if (syncing) return;
+        var now = DateTime.Now;
+        if (now - changed > TimeSpan.FromSeconds(15) || now - firstChange > TimeSpan.FromMinutes(2) || now >= retry) _ = SyncGit(ask: false);
+    }
+
+    async Task SyncGit(bool ask)
+    {
+        while (syncing) await Task.Delay(100);
+        syncing = true;
+        changed = firstChange = retry = null;
+        try
+        {
+            if (!git.Settings.On) return;
+            Send(new { @event = "git", git = GitNow() });
+            var status = await Task.Run(() => git.Sync(ask));
+            if (status.Error != null) retry = DateTime.Now.AddMinutes(10);
+        }
+        finally { syncing = false; Send(new { @event = "git", git = GitNow() }); }
+    }
+
+    /// <summary>The window is gone, but the last changes still have to go out: a second, invisible start does that.</summary>
+    void SyncAfterClosing()
+    {
+        if (changed == null && !syncing || !git.Settings.On) return;
+        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--git-sync") { UseShellExecute = false }); }
+        catch (System.ComponentModel.Win32Exception) { } // the next start catches up
     }
 
     public void ComeForward()

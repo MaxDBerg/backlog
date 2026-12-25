@@ -28,6 +28,7 @@ function call(method, args = {}) {
 }
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.event === "changed") return refresh();
+  if (data.event === "git") { state.git = data.git; return renderSide(); }
   if (data.event === "warning") return toast(data.text);
   const w = waiting.get(data.id);
   waiting.delete(data.id);
@@ -44,7 +45,7 @@ addEventListener("unhandledrejection", (e) => toast(e.reason?.message ?? "Someth
 
 /* state: which profile, how it is shown, what is filtered */
 const load = (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch { return d; } };
-const state = { profiles: [], board: null, view: load("view", "board"), sort: load("sort", { by: "updated", down: true }), open: null, compose: null, all: new Set(), filter: null };
+const state = { profiles: [], board: null, view: load("view", "board"), sort: load("sort", { by: "updated", down: true }), open: null, compose: null, git: null, all: new Set(), filter: null };
 const noFilter = () => ({ text: "", type: "", priority: "", label: "", status: "open" });
 state.filter = noFilter();
 const keep = (k) => { localStorage[k] = JSON.stringify(state[k]); };

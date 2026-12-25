@@ -30,6 +30,15 @@ gh attestation verify .\Backlog.exe --repo MaxDBerg/backlog
 - Deleted items can be restored: **List**, then **Deleted items**.
 - Keys: `Ctrl+N` new item, `Ctrl+F` search, `Esc` close.
 
+## A copy in Git
+
+**Git copy**, bottom left, keeps every version of your backlog in a Git repository, as text files you can read. Give it the address of an empty repository (GitHub, your own server, a folder on another disk), or no address to keep the history on this PC only. Needs [Git](https://git-scm.com).
+
+- Changes are committed and pushed some seconds after you make them, also those from the command line. Without a connection they are pushed later.
+- Everyone who can open the repository can read your items: make it private.
+- It goes one way. Edits in the repository don't come back, and it doesn't sync two PCs.
+- **Getting it back:** clone the repository and run `bl import FOLDER`. This works on an empty backlog only.
+
 ## Command line
 
 Installing also adds `bl.exe`, which works on the same items, even while the window is open. Handy for scripts and for AI coding assistants. It is in `%LOCALAPPDATA%\Programs\Backlog`.

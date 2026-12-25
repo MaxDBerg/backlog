@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -16,6 +17,11 @@ const string Help = """
       bl delete GAME-12 | bl restore GAME-12    deleted items can always be restored
       bl label GAME "Combat" [--color #2b6cb0]  new label
       bl profile "My game" GAME [--template game|application|simple] [--color #2b6cb0]
+
+      bl git                                    state of the Git copy
+      bl git on [ADDRESS]                       copy every change to a Git repository; without address only on this PC
+      bl git off | bl git sync                  stop copying | copy now
+      bl import FOLDER                          fill an empty backlog from a clone of the Git copy
 
     Fields: --type Bug  --priority none|low|medium|high|urgent  --column Backlog
             --label A --label B  (add)   --unlabel A  (remove)
@@ -42,14 +48,46 @@ try
         else list.Add(++i < args.Length ? args[i] : throw new BacklogException($"--{name} needs a value."));
     }
     if (words.Count == 0 || words[0] == "help" || Has("help")) { Console.WriteLine(Help); return 0; }
+    var git = new GitCopy(Store.DefaultPath());
+    if (words[0] == "git-sync-soon") { git.SyncSoon(5000); return 0; } // started by ourselves, below
     using var store = new Store(Store.DefaultPath());
+    if (words[0] == "git") return Git(git);
     Run(store);
+    if (words[0] is not ("profiles" or "info" or "list" or "show") && git.Settings.On && !WindowIsOpen())
+        // In a process of its own, through the shell: it inherits no output, so nobody waits for it.
+        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "git-sync-soon") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden }); }
+        catch (System.ComponentModel.Win32Exception) { } // the next sync catches up
     return 0;
 }
 catch (Exception e) when (e is BacklogException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
 {
     Console.Error.WriteLine("Error: " + e.Message);
     return 1;
+}
+
+bool WindowIsOpen() // it notices the change and syncs by itself
+{
+    if (!EventWaitHandle.TryOpenExisting(GitCopy.Signal(Store.DefaultPath(), "show"), out var there)) return false;
+    there.Dispose();
+    return true;
+}
+
+int Git(GitCopy git)
+{
+    var what = words.Count > 1 ? words[1] : "";
+    Expect(what == "on" && words.Count == 3 ? 3 : what == "" ? 1 : 2);
+    switch (what)
+    {
+        case "on": git.Save(new(true, words.Count == 3 ? words[2] : git.Settings.Remote)); git.Sync(ask: true); break;
+        case "off": git.Save(git.Settings with { On = false }); break;
+        case "sync": if (!git.Settings.On) throw new BacklogException("The Git copy is off. See: bl help"); git.Sync(ask: true); break;
+        case "": break;
+        default: throw new BacklogException($"Unknown: git {what}. See: bl help");
+    }
+    var (s, now) = (git.Settings, git.Status);
+    if (Has("json")) Json(new { s.On, s.Remote, now.Saved, now.Error });
+    else Console.WriteLine(!s.On ? "The Git copy is off." : $"Copies to {(s.Remote == "" ? "this PC only" : s.Remote)}\nLast complete: {now.Saved ?? "never"}" + (now.Error == null ? "" : "\nProblem: " + now.Error));
+    return s.On && now.Error != null ? 1 : 0;
 }
 
 bool Has(string o) => options.ContainsKey(o);
@@ -141,6 +179,12 @@ void Run(Store store)
             var found = items.ToArray();
             if (Has("json")) Json(found.Select(i => Readable(b, i)));
             else Console.WriteLine(found.Length == 0 ? "No items." : string.Join("\n", found.Select(i => Line(b, i))));
+            break;
+        }
+        case "import":
+        {
+            Expect(2);
+            Console.WriteLine($"Imported {store.Import(words[1])} items.");
             break;
         }
         case "show": Expect(2); Show(store, store.Get(words[1])); break;

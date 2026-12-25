@@ -49,7 +49,15 @@ function renderSide() {
   $("#side").replaceChildren(el("h2", {}, "Profiles"),
     ...state.profiles.map((p) => el("button", { class: "profile", color: p.color, "aria-current": String(p.id === state.board?.profile.id), title: `${p.name} (${p.key}), ${p.open} open`, onclick: () => showProfile(p.id) },
       el("span", { class: "swatch" }), el("span", { class: "name" }, p.name), el("span", { class: "count" }, String(p.open)))),
-    el("button", { class: "quiet new", onclick: newProfileDialog }, "+ New profile"));
+    el("button", { class: "quiet new", onclick: newProfileDialog }, "+ New profile"), el("span", { class: "space" }), gitButton());
+}
+
+function gitButton() {
+  const g = state.git;
+  if (!g) return "";
+  const [text, title] = !g.on ? ["Git copy: off", "Keep a copy with full history in a Git repository"] : g.busy ? ["Git copy: saving…", ""]
+    : g.error ? ["Git copy: problem", g.error] : [`Git copy: ${when(g.saved)}`, g.remote || "On this PC only"];
+  return el("button", { class: "quiet new git" + (g.on && g.error && !g.busy ? " danger" : ""), title, onclick: gitDialog }, text);
 }
 
 function matches(item) {
@@ -229,4 +237,6 @@ addEventListener("contextmenu", (e) => { if (!e.target.closest("input, textarea,
 addEventListener("dragstart", (e) => e.preventDefault());
 
 sendTheme();
+call("git").then((g) => { state.git = g; renderSide(); });
+setInterval(() => { if (state.git?.on) $("#side .git")?.replaceWith(gitButton()); }, 60000);
 showProfile(+localStorage.profile || null);

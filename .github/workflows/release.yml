@@ -1,0 +1,61 @@
+# Push a tag like v1.0.0: this tests and builds Backlog.exe, signs where it came from (artifact attestation)
+# and publishes a release with the files and their checksums.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write       # create the release
+  id-token: write       # sign the attestation
+  attestations: write   # store the attestation
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Test and build
+        shell: pwsh
+        run: |
+          ./build.ps1
+          $built = (Get-Item release/Backlog.exe).VersionInfo.FileVersion -replace '\.0$', ''
+          if ('${{ github.ref_type }}' -eq 'tag' -and "v$built" -ne '${{ github.ref_name }}') { throw "tag ${{ github.ref_name }} but the program says $built" }
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release/Backlog.exe
+            release/*.zip
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $lines = @(
+            'Download **Backlog.exe** below and double-click it. No admin rights or .NET needed.',
+            '',
+            'Windows may say "Windows protected your PC", because the file has no paid signature: **More info > Run anyway**.',
+            '',
+            'SHA-256:',
+            '```',
+            (Get-Content release/SHA256SUMS.txt -Raw).TrimEnd(),
+            '```',
+            'Check that the file was built from this code (needs the GitHub CLI):',
+            '```powershell',
+            'gh attestation verify .\Backlog.exe --repo ${{ github.repository }}',
+            '```'
+          )
+          Set-Content notes.md ($lines -join "`n") -Encoding utf8
+          gh release create $tag release/Backlog.exe (Get-Item release/*.zip).FullName release/SHA256SUMS.txt --title "Backlog $($tag.TrimStart('v'))" --notes-file notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'release failed' }

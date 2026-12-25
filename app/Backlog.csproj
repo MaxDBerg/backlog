@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Backlog</AssemblyName>
+    <RootNamespace>Backlog</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>backlog.ico</ApplicationIcon>
+    <Product>Backlog</Product>
+    <Description>Backlog</Description>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <ProjectReference Include="..\core\Core.csproj" />
+    <EmbeddedResource Include="ui\**" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- build.ps1 puts the command line inside the download; installing unpacks it -->
+    <EmbeddedResource Include="$(CommandLineExe)" LogicalName="bl.exe" Condition="'$(CommandLineExe)' != ''" />
+  </ItemGroup>
+</Project>

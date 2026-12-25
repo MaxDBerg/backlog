@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>bl</AssemblyName>
+    <RootNamespace>Backlog</RootNamespace>
+    <!-- partial: only the .NET parts are trimmed; our own code writes JSON through reflection -->
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\core\Core.csproj" /></ItemGroup>
+</Project>
